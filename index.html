@@ -2279,20 +2279,56 @@ function krFiltered(){
   })
     .sort((a,b)=>b.task_date.localeCompare(a.task_date)||String((um.get(String(a.member_id))||{}).name||'').localeCompare(String((um.get(String(b.member_id))||{}).name||'')));
 }
+/* hari kerja (sampai kemarin) tanpa kerjaan sama sekali, beserta alasan/izinnya; mengikuti filter grup/dept/anggota */
+function krAbsent(){
+  const D=S.kr;if(!D||$('krSt').value!=='ALL')return[];
+  const fu=$('krUser').value,fg=$('krGrp').value,fd=$('krDept').value;
+  const members=S.users.filter(u=>u.role!=='ADMIN'&&(fu==='ALL'||String(u.id)===fu)&&(fg==='ALL'||(u.grp||'INTI')===fg)&&(fd==='ALL'||u.division===fd));
+  const has=new Set(D.tasks.map(t=>String(t.member_id)+'|'+t.task_date));
+  const yday=addDays(wib().date,-1),end=D.to<yday?D.to:yday,out=[];
+  const lvFor=(mid,d,st)=>[...S.leaves.values()].find(l=>String(l.member_id)===String(mid)&&l.status===st&&l.from_date<=d&&d<=l.to_date);
+  for(let d=D.from<MULAI_PAKAI?MULAI_PAKAI:D.from;d<=end;d=addDays(d,1)){
+    if(!isWork(d))continue;
+    members.forEach(u=>{
+      const st=rsStart(u);if(st&&st>MULAI_PAKAI&&d<=st)return;
+      if(has.has(String(u.id)+'|'+d))return;
+      const ap=lvFor(u.id,d,'APPROVED'),r=S.rs.get(rsKey(u.id,d)),pl=lvFor(u.id,d,'PENDING');
+      let cat,label,reason,by='';
+      if(ap){cat='APPROVED';label=LV_KIND[ap.kind]||'Izin';reason=ap.reason||'';by=ap.reviewed_by_name?'disetujui '+ap.reviewed_by_name:''}
+      else if(r){cat=rsStatus(r);label=ST_TAG[cat][1];reason=r.reason||'';by=r.reason_by_name?'diisi '+r.reason_by_name+(r.reason_by_role==='ADMIN'?' (Admin)':''):''}
+      else if(pl){cat='PENDING';label=(LV_KIND[pl.kind]||'Izin')+' · menunggu persetujuan';reason=pl.reason||''}
+      else{cat='NONE';label='Belum ada alasan';reason=''}
+      out.push({type:'a',date:d,u,cat,label,reason,by,kind:ap?(LV_KIND[ap.kind]||'Izin'):''});
+    });
+  }
+  return out;
+}
+function krRows(){
+  const um=krUserMap(),nm=x=>String(x.type==='a'?x.u.name:(um.get(String(x.t.member_id))||{}).name||'');
+  const d=x=>x.type==='a'?x.date:x.t.task_date;
+  return[...krFiltered().map(t=>({type:'t',t})),...krAbsent()].sort((a,b)=>d(b).localeCompare(d(a))||nm(a).localeCompare(nm(b))||(a.type==='a'?-1:1));
+}
 function renderKr(more){
   const D=S.kr;if(!D)return;
   if(!more)D.shown=200;
-  const all=krFiltered(),rows=all.slice(0,D.shown),td=today(),um=krUserMap();
+  const all=krFiltered(),abs=krAbsent(),merged=krRows(),rows=merged.slice(0,D.shown),td=today(),um=krUserMap();
   const cnt={};all.forEach(t=>{const c=krCat(t);cnt[c]=(cnt[c]||0)+1});
+  const ac={APPROVED:0,PENDING:0,open:0};abs.forEach(x=>{if(x.cat==='APPROVED')ac.APPROVED++;else if(x.cat==='PENDING')ac.PENDING++;else ac.open++});
+  const showAbs=$('krSt').value==='ALL';
   const members=new Set(all.map(t=>String(t.member_id))).size;
   const card=(l,v,c)=>`<div><div class="mut">${l}</div><b style="font-size:22px${c?';color:'+c:''}">${v}</b></div>`;
-  $('krSum').innerHTML=`<div class="card"><div class="row" style="gap:28px">${card('Total kerjaan',all.length,'')}${card('Anggota',members,'')}${card('Done · bukti sah',cnt.DONE_OK||0,'var(--ok)')}${card('Done · kurang bukti',cnt.DONE_NO||0,cnt.DONE_NO?'var(--err)':'')}${card('Menunggu review',cnt.REVIEW||0,'')}${card('In Progress',cnt.PROG||0,'')}${card('Pending',cnt.PEND||0,'')}</div><div class="mut" style="margin-top:6px">Periode ${esc(fmt(D.from))} s/d ${esc(fmt(D.to))} · menampilkan ${rows.length} dari ${all.length} kerjaan</div></div>`;
-  $('krBody').innerHTML=rows.map(t=>{
+  $('krSum').innerHTML=`<div class="card"><div class="row" style="gap:28px">${card('Total kerjaan',all.length,'')}${card('Anggota',members,'')}${card('Done · bukti sah',cnt.DONE_OK||0,'var(--ok)')}${card('Done · kurang bukti',cnt.DONE_NO||0,cnt.DONE_NO?'var(--err)':'')}${card('Menunggu review',cnt.REVIEW||0,'')}${card('In Progress',cnt.PROG||0,'')}${card('Pending',cnt.PEND||0,'')}</div>${showAbs?`<div class="row" style="gap:28px;margin-top:12px;padding-top:12px;border-top:1px solid var(--bd,#e5e7eb)">${card('Hari tidak input',abs.length,abs.length?'#d97706':'')}${card('Izin/alasan disetujui',ac.APPROVED,'var(--ok)')}${card('Menunggu persetujuan',ac.PENDING,ac.PENDING?'#d97706':'')}${card('Belum ada alasan / ditolak',ac.open,ac.open?'var(--err)':'')}</div>`:''}<div class="mut" style="margin-top:6px">Periode ${esc(fmt(D.from))} s/d ${esc(fmt(D.to))} · menampilkan ${rows.length} dari ${merged.length} baris (${all.length} kerjaan${showAbs?' + '+abs.length+' hari tidak input':''}). Hari tidak input dihitung sampai kemarin, hari ini belum dihitung; hari libur dilewati.${S.rsOk&&S.lvOk?'':' <b style="color:var(--err)">Sebagian data alasan/izin gagal dimuat.</b>'}</div></div>`;
+  $('krBody').innerHTML=rows.map(x=>{
+    if(x.type==='a'){
+      const tg=x.cat==='APPROVED'?'ok':x.cat==='PENDING'?'warn':'err';
+      return `<tr style="background:#fff7ed"><td>${fmtStack(x.date)}</td><td>${esc(x.u.name)}<div class="mut">${esc(x.u.division)}${x.u.grp==='MAGANG'?' · Magang':''}</div></td><td colspan="5" class="wrap"><span class="tag err">Tidak input kerjaan</span> <span class="tag ${tg}">${esc(x.label)}</span>${x.reason?`<div>${esc(x.reason)}</div>`:''}${x.by?`<div class="mut">${esc(x.by)}</div>`:''}</td></tr>`;
+    }
+    const t=x.t;
     const u=um.get(String(t.member_id)),[c,lbl]=KR_LBL[krCat(t)],od=t.status!=='Done'&&t.task_date<td;
     const ago=Math.round((new Date(td+'T00:00:00Z')-new Date(t.task_date+'T00:00:00Z'))/864e5);
     return `<tr><td>${fmtStack(t.task_date)}</td><td>${u?esc(u.name):'<span class="mut">(user dihapus)</span>'}<div class="mut">${u?esc(u.division)+(u.grp==='MAGANG'?' · Magang':''):''}</div></td><td class="wrap">${esc(t.title)}${t.target_output?`<div class="mut">Target: ${esc(t.target_output)}</div>`:''}</td><td>${esc(t.priority)}</td><td><span class="tag ${c}">${lbl}</span>${od?`<div class="mut" style="color:var(--err)">Tertinggal ${ago} hari</div>`:''}</td><td>${proofCellH(t)}</td><td class="wrap">${esc(t.notes||'-')}</td></tr>`;
-  }).join('')||'<tr><td colspan="7" class="mut">Tidak ada kerjaan pada filter ini.</td></tr>';
-  $('krMore').innerHTML=all.length>D.shown?`<button class="btn o" id="krMoreBtn" type="button">Tampilkan ${Math.min(200,all.length-D.shown)} lagi (${all.length-D.shown} tersisa)</button>`:'';
+  }).join('')||'<tr><td colspan="7" class="mut">Tidak ada data pada filter ini.</td></tr>';
+  $('krMore').innerHTML=merged.length>D.shown?`<button class="btn o" id="krMoreBtn" type="button">Tampilkan ${Math.min(200,merged.length-D.shown)} lagi (${merged.length-D.shown} tersisa)</button>`:'';
 }
 async function krLoad(){
   const from=$('krFrom').value,to=$('krTo').value;
@@ -2303,6 +2339,10 @@ async function krLoad(){
   try{
     const r=await rsPages(()=>sb.from('tasks').select('*').gte('task_date',from).lte('task_date',to).order('task_date',{ascending:false}).order('created_at',{ascending:false}).order('id'));
     if(r.error){$('krBody').innerHTML='';toast('Gagal memuat kerjaan: '+r.error.message,1);return}
+    const rr=await rsPages(()=>sb.from('input_reasons').select('*').gte('miss_date',from).lte('miss_date',to).order('miss_date').order('id'));
+    S.rsOk=!rr.error;
+    if(!rr.error){for(const k of [...S.rs.keys()]){const d=k.split('|')[1];if(d>=from&&d<=to)S.rs.delete(k)}rr.data.forEach(x=>S.rs.set(rsKey(x.member_id,x.miss_date),x))}
+    await loadLeaves(from,to);
     S.kr={tasks:r.data,from,to,shown:200};renderKr();
   }finally{$('krGo').disabled=false}
 }
@@ -2329,11 +2369,16 @@ $('t-kr').addEventListener('click',e=>{
   else if(b.id==='krMoreBtn'){S.kr.shown+=200;renderKr(true)}
 });
 $('krCsv').onclick=()=>{
-  const rows=krFiltered();
+  const rows=krRows();
   if(!rows.length){toast('Tidak ada data untuk diunduh',1);return}
   const um=krUserMap();
-  const head=['Tanggal','Hari','Nama','Departemen','Grup','Kerjaan','Target output','Prioritas','Status','Syarat bukti','Link bukti','Foto bukti','Catatan'];
-  const body=rows.map(t=>{const u=um.get(String(t.member_id))||{};return[t.task_date,HARI[new Date(t.task_date+'T00:00:00').getDay()],u.name||'(user dihapus)',u.division||'',u.grp==='MAGANG'?'Magang':'Internal',t.title,t.target_output||'',t.priority,KR_LBL[krCat(t)][1],t.proof_type,t.proof_link||'',t.proof_image_path?'Ada':'',t.notes||'']});
+  const head=['Tanggal','Hari','Nama','Departemen','Grup','Kerjaan','Target output','Prioritas','Status','Syarat bukti','Link bukti','Foto bukti','Catatan','Alasan tidak input','Status alasan'];
+  const hr=ds=>HARI[new Date(ds+'T00:00:00').getDay()];
+  const body=rows.map(x=>{
+    if(x.type==='a'){const u=x.u;return[x.date,hr(x.date),u.name,u.division||'',u.grp==='MAGANG'?'Magang':'Internal','(Tidak input kerjaan)','','','Tidak input','','','','',x.reason||'',x.kind?x.kind+' · Disetujui':x.label]}
+    const t=x.t,u=um.get(String(t.member_id))||{};
+    return[t.task_date,hr(t.task_date),u.name||'(user dihapus)',u.division||'',u.grp==='MAGANG'?'Magang':'Internal',t.title,t.target_output||'',t.priority,KR_LBL[krCat(t)][1],t.proof_type,t.proof_link||'',t.proof_image_path?'Ada':'',t.notes||'','',''];
+  });
   const csv='\ufeff'+[head,...body].map(r=>r.map(csvCell).join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   a.download='rekap-kerjaan_'+S.kr.from+'_sd_'+S.kr.to+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
