@@ -2256,7 +2256,7 @@ async function lvSend(){
   const b=$('lvSend');b.disabled=true;
   try{
     const {data,error}=await sb.from('leave_requests').insert(row).select();
-    if(error||!data.length){toast('Gagal mengajukan izin'+(error?': '+error.message:''),1);return}
+    if(error||!data.length){toast('Gagal mengajukan izin'+(error?': '+error.message+(/row-level security/i.test(error.message)?' (aturan database menolak. Jalankan leave_requests_fix.sql di Supabase SQL Editor)':''):''),1);return}
     $('lvReason').value='';$('lvFrom').value='';$('lvTo').value='';
     toast(adm?'Izin dicatat dan langsung disetujui':'Izin diajukan, menunggu persetujuan admin');
     await afterLeave();
