@@ -1568,16 +1568,22 @@ async function checkInput(){
   const has=new Set(data.map(x=>x.member_id));
   const qa=await loadReqAct(n.date);
   rqDaySet(qa.data).forEach(k=>{const [m,d]=k.split('|');if(d===n.date)has.add(m)});
+  /* yang sedang izin/sakit/cuti hari ini (disetujui ATAU masih menunggu) tidak diingatkan; input tetap bisa */
+  const onLv=new Set();
+  {let lq=sb.from('leave_requests').select('member_id').lte('from_date',n.date).gte('to_date',n.date).in('status',['PENDING','APPROVED']).limit(5000);
+   if(!isAdmin())lq=lq.eq('member_id',String(S.me.id));
+   const lr=await lq;if(!S.me)return;
+   if(!lr.error)lr.data.forEach(x=>onLv.add(String(x.member_id)));}
   const jam=pad(JAM_CEK[0])+'.'+pad(JAM_CEK[1]);
   if(isAdmin()){
-    const miss=S.users.filter(u=>u.role!=='ADMIN'&&!has.has(u.id));
+    const miss=S.users.filter(u=>u.role!=='ADMIN'&&!has.has(u.id)&&!onLv.has(String(u.id)));
     const sig=n.date+'|'+miss.map(u=>u.id).join(',');
     if(!miss.length||wDismiss===sig){hide();return}
     box.dataset.sig=sig;
     box.innerHTML=`<div class="row sp"><b>⏰ ${miss.length} anggota belum input kerjaan hari ini (lewat jam ${jam} WIB)</b><div class="row"><button class="btn o" data-wtoggle="1" type="button" aria-expanded="${wOpen}">See details <span class="chev${wOpen?' up':''}">▼</span></button><button class="btn o" data-wclose="1" type="button">Tutup</button></div></div>
       <div class="row wdet${wOpen?'':' hidden'}" id="wDet">${miss.map(u=>`<span class="tag ${u.grp==='MAGANG'?'warn':''}">${esc(u.name)} · ${esc(u.division)}${u.grp==='MAGANG'?' · Magang':''}</span>`).join('')}</div>`;
   }else{
-    if(has.has(S.me.id)){hide();return}
+    if(has.has(S.me.id)||onLv.has(String(S.me.id))){hide();return}
     box.innerHTML=`<div class="row sp"><div><b>⚠️ Pengingat untukmu</b><div class="mut">Sudah lewat jam ${jam} WIB dan kamu belum input kerjaan hari ini. Yuk segera input supaya KPI harianmu tercatat.</div></div>
       <button class="btn" data-wgo="1" type="button">Input kerjaan sekarang</button></div>`;
   }
