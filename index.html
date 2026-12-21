@@ -374,7 +374,8 @@ body.mg .tabs button.on{background:linear-gradient(135deg,#0d9488,#14b8a6)}
       </div>
     </div>
     <div id="cuDlBox" class="card hidden">
-      <div class="row" style="gap:8px;align-items:center"><b>Pilih unduhan:</b><button type="button" class="btn o" id="cuCsv">Semua data (CSV)</button><button type="button" class="btn o" id="cuGk">Kontak Google</button></div>
+      <div class="row" style="gap:8px;align-items:center"><b>Pilih unduhan:</b><button type="button" class="btn o" id="cuCsv">Semua data (CSV)</button><button type="button" class="btn o" id="cuGk" disabled>Kontak Google (New Customer)</button></div>
+      <div class="mut" id="cuGkInfo" style="margin-top:6px"></div>
       <div id="cuGkBox" class="row hidden" style="gap:8px;align-items:center;margin-top:8px"><span>Format kontak:</span><button type="button" class="btn o" id="cuGkVcf">VCF</button><button type="button" class="btn o" id="cuGkCsv">CSV</button></div>
     </div>
     <div id="cuTabs" class="row" style="gap:8px;margin:10px 0"></div>
@@ -2561,6 +2562,10 @@ function renderCu(more){
   const D=S.cu;if(!D)return;
   if(!more)D.shown=200;
   const all=cuFiltered(),rows=all.slice(0,D.shown);
+  const isNew=S.cuType==='NEW';
+  $('cuGk').disabled=!isNew;$('cuGk').style.opacity=isNew?'':'.5';$('cuGk').style.cursor=isNew?'':'not-allowed';
+  if(!isNew)$('cuGkBox').classList.add('hidden');
+  $('cuGkInfo').textContent=isNew?'Kontak Google hanya berisi data New Customer: nama, nomor, tanggal, dan nama produk.':'Untuk mengunduh Kontak Google, klik tab New Customer dulu. Data Repeat Customer tidak diunduh supaya kontak tidak dobel.';
   $('cuTabs').innerHTML=CU_TYPES.map(([k,l])=>`<button type="button" class="btn${S.cuType===k?'':' o'}" data-ty="${k}" aria-pressed="${S.cuType===k}">${l} (${cuFiltered(k).length})</button>`).join('');
   const orders=new Set(all.map(r=>r.order_number)).size,cust=new Set(all.map(r=>r.phone||r.customer_name)).size;
   const ong=all.reduce((a,r)=>a+(Number(r.ongkir)||0),0);
@@ -2634,7 +2639,7 @@ function cuSave(text,type,name){
 // satu kontak per nomor; semua tanggal & produk digabung di catatan
 function cuContacts(){
   const m=new Map();
-  cuFiltered().forEach(r=>{
+  cuFiltered('NEW').forEach(r=>{
     const hp=cuWa(r.phone);if(!hp)return;
     if(!m.has(hp))m.set(hp,{name:String(r.customer_name||'').trim()||'+'+hp,hp:'+'+hp,orders:new Set()});
     m.get(hp).orders.add(r.order_date+' - '+(r.product_name||'-'));
@@ -2642,8 +2647,9 @@ function cuContacts(){
   return[...m.values()];
 }
 function cuExportContacts(kind){
+  if(S.cuType!=='NEW'){toast('Klik tab New Customer dulu untuk mengunduh kontak Google',1);return}
   const list=cuContacts();
-  if(!list.length){toast('Tidak ada nomor untuk diunduh',1);return}
+  if(!list.length){toast('Tidak ada New Customer dengan nomor valid pada filter ini',1);return}
   const file='kontak-customer_'+S.cu.from+'_sd_'+S.cu.to+'.'+kind;
   if(kind==='csv'){
     const rows=[['First Name','Phone 1 - Label','Phone 1 - Value','Notes'],...list.map(c=>[c.name,'Mobile',c.hp,[...c.orders].join('; ')])];
