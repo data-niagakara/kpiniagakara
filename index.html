@@ -373,9 +373,10 @@ body.mg .tabs button.on{background:linear-gradient(135deg,#0d9488,#14b8a6)}
         <button class="btn o" id="cuCsv" type="button">Unduh CSV</button>
       </div>
     </div>
+    <div id="cuTabs" class="row" style="gap:8px;margin:10px 0"></div>
     <div id="cuSum"></div>
     <div class="card" style="overflow-x:auto">
-      <table class="krt" style="min-width:1200px"><colgroup><col style="width:8%"><col style="width:12%"><col style="width:18%"><col style="width:18%"><col style="width:14%"><col style="width:9%"><col style="width:8%"><col style="width:6%"><col style="width:7%"></colgroup><thead><tr><th>Tanggal</th><th>Order / AWB</th><th>Customer</th><th>Alamat</th><th>Produk</th><th>Ekspedisi</th><th>Ongkir</th><th>Warehouse</th><th>Status</th></tr></thead><tbody id="cuBody"></tbody></table>
+      <table class="krt" style="min-width:1400px"><colgroup><col style="width:8%"><col style="width:16%"><col style="width:16%"><col style="width:15%"><col style="width:12%"><col style="width:4%"><col style="width:10%"><col style="width:8%"><col style="width:5%"><col style="width:6%"></colgroup><thead><tr><th>Tanggal</th><th>Order / AWB</th><th>Customer</th><th>Alamat</th><th>Produk</th><th>Qty</th><th>Ekspedisi</th><th>Ongkir</th><th>Warehouse</th><th>Status</th></tr></thead><tbody id="cuBody"></tbody></table>
       <div id="cuMore" style="margin-top:10px"></div>
     </div>
   </section>
@@ -2537,23 +2538,27 @@ async function cuSetFu(k,on){
     :await sb.from('customer_followup').delete().eq('row_key',k);
   if(error){if(old)D.fu[k]=old;else delete D.fu[k];paint();toast('Gagal menyimpan follow up: '+error.message,1)}
 }
-function cuFiltered(){
+S.cuType='ALL';
+const CU_TYPES=[['ALL','Semua'],['NEW','New Customer'],['REPEAT','Repeat Customer']];
+const cuType=r=>/repeat/i.test(r.trx_type||'')?'REPEAT':/new|baru/i.test(r.trx_type||'')?'NEW':'';
+function cuFiltered(ty=S.cuType){
   const D=S.cu;if(!D)return[];
   const cs=isAdmin()?$('cuCs').value:'ALL',st=$('cuSt').value,q=($('cuQ').value||'').toLowerCase().trim();
-  return D.rows.filter(r=>(cs==='ALL'||r.cs_name===cs)&&(st==='ALL'||(r.status||'')===st)&&(!q||[r.order_number,r.awb,r.phone,r.customer_name,r.product_name].join(' ').toLowerCase().includes(q)));
+  return D.rows.filter(r=>(ty==='ALL'||cuType(r)===ty)&&(cs==='ALL'||r.cs_name===cs)&&(st==='ALL'||(r.status||'')===st)&&(!q||[r.order_number,r.awb,r.phone,r.customer_name,r.product_name].join(' ').toLowerCase().includes(q)));
 }
 function renderCu(more){
   const D=S.cu;if(!D)return;
   if(!more)D.shown=200;
   const all=cuFiltered(),rows=all.slice(0,D.shown);
+  $('cuTabs').innerHTML=CU_TYPES.map(([k,l])=>`<button type="button" class="btn${S.cuType===k?'':' o'}" data-ty="${k}" aria-pressed="${S.cuType===k}">${l} (${cuFiltered(k).length})</button>`).join('');
   const orders=new Set(all.map(r=>r.order_number)).size,cust=new Set(all.map(r=>r.phone||r.customer_name)).size;
   const ong=all.reduce((a,r)=>a+(Number(r.ongkir)||0),0);
   const card=(l,v)=>`<div><div class="mut">${l}</div><b style="font-size:22px">${v}</b></div>`;
   $('cuSum').innerHTML=`<div class="card"><div class="row" style="gap:28px">${card('Baris',all.length)}${card('Order unik',orders)}${card('Customer unik',cust)}${card('Total ongkir',cuRp(ong))}</div><div class="mut" style="margin-top:6px">Periode ${esc(fmt(D.from))} s/d ${esc(fmt(D.to))} · menampilkan ${rows.length} dari ${all.length} baris.</div></div>`;
   $('cuBody').innerHTML=rows.map(r=>{
     const wa=cuWa(r.phone);
-    return `<tr><td>${fmtStack(r.order_date)}</td><td><b>${esc(r.order_number)}</b><div class="mut">AWB ${esc(r.awb||'-')}</div>${r.awb?`<button class="btn o" data-cp="${esc(r.awb)}" type="button" style="padding:2px 8px;font-size:11px;margin-top:4px">Salin AWB</button>`:''}</td><td>${esc(r.customer_name||'-')}<div class="mut">${esc(r.phone||'-')}</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px">${wa?`<a class="btn o" data-fu="${esc(r.row_key)}" href="https://wa.me/${wa}?text=${encodeURIComponent(cuMsg(r))}" target="_blank" rel="noopener noreferrer" style="padding:3px 10px;font-size:12px;text-decoration:none">Kirim WA</a>`:''}<label title="${esc(cuFuInfo(r.row_key))}" style="display:inline-flex;align-items:center;gap:4px;margin:0;font-size:12px;white-space:nowrap"><input type="checkbox" data-fuc="${esc(r.row_key)}"${D.fu[r.row_key]?' checked':''} style="width:auto;margin:0"> Follow up</label></div></td><td class="kc">${esc(r.billing_address||'-')}</td><td class="kc">${esc(r.product_name||'-')}</td><td>${esc(r.ekspedisi||'-')}</td><td>${esc(cuRp(r.ongkir))}</td><td>${esc(r.warehouse||'-')}</td><td><span class="tag ${cuTag(r.status)}">${esc(r.status||'-')}</span>${isAdmin()?`<div class="mut">${esc(r.cs_name)}</div>`:''}</td></tr>`;
-  }).join('')||'<tr><td colspan="9" class="mut">Tidak ada data pada filter ini.</td></tr>';
+    return `<tr><td>${fmtStack(r.order_date)}</td><td style="white-space:nowrap"><b>${esc(r.order_number)}</b><div class="mut">AWB ${esc(r.awb||'-')}</div>${r.awb?`<button class="btn o" data-cp="${esc(r.awb)}" type="button" style="padding:2px 8px;font-size:11px;margin-top:4px">Salin AWB</button>`:''}</td><td><b>${esc(r.customer_name||'-')}</b><div class="mut">${esc(r.phone||'-')}</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px">${wa?`<a class="btn" data-fu="${esc(r.row_key)}" href="https://wa.me/${wa}?text=${encodeURIComponent(cuMsg(r))}" target="_blank" rel="noopener noreferrer" style="padding:3px 10px;font-size:12px;text-decoration:none;background:#16a34a;border-color:#16a34a;color:#fff">Kirim WA</a>`:''}<label title="${esc(cuFuInfo(r.row_key))}" style="display:inline-flex;align-items:center;gap:4px;margin:0;font-size:12px;white-space:nowrap"><input type="checkbox" data-fuc="${esc(r.row_key)}"${D.fu[r.row_key]?' checked':''} style="width:auto;margin:0"> Follow up</label></div></td><td class="kc">${esc(r.billing_address||'-')}</td><td class="kc">${esc(r.product_name||'-')}</td><td>${esc(r.quantity??'-')}</td><td>${esc(r.ekspedisi||'-')}</td><td>${esc(cuRp(r.ongkir))}</td><td>${esc(r.warehouse||'-')}</td><td><span class="tag ${cuTag(r.status)}">${esc(r.status||'-')}</span>${isAdmin()?`<div class="mut">${esc(r.cs_name)}</div>`:''}</td></tr>`;
+  }).join('')||'<tr><td colspan="10" class="mut">Tidak ada data pada filter ini.</td></tr>';
   $('cuMore').innerHTML=all.length>D.shown?`<button class="btn o" id="cuMoreBtn" type="button">Tampilkan ${Math.min(200,all.length-D.shown)} lagi (${all.length-D.shown} tersisa)</button>`:'';
 }
 async function cuLoad(){
@@ -2563,7 +2568,7 @@ async function cuLoad(){
   if(from<start){from=start;$('cuFrom').value=from}
   if((Date.parse(to)-Date.parse(from))/864e5>120){toast('Maksimal rentang 121 hari',1);return}
   $('cuGo').disabled=true;$('cuSum').innerHTML='';$('cuMore').innerHTML='';
-  $('cuBody').innerHTML='<tr><td colspan="9" class="mut">Memuat...</td></tr>';
+  $('cuBody').innerHTML='<tr><td colspan="10" class="mut">Memuat...</td></tr>';
   try{
     const r=await rsPages(()=>sb.from('customer_data').select('*').gte('order_date',from).lte('order_date',to).order('order_date',{ascending:false}).order('row_key'));
     if(r.error){$('cuBody').innerHTML='';toast('Gagal memuat data customer: '+r.error.message+(/customer_data/i.test(r.error.message)?' (jalankan customer_data.sql di Supabase)':''),1);return}
@@ -2601,15 +2606,16 @@ $('t-cust').addEventListener('change',e=>{if(e.target.dataset.fuc)cuSetFu(e.targ
 $('t-cust').addEventListener('click',async e=>{
   const w=e.target.closest('a[data-fu]');if(w){cuSetFu(w.dataset.fu,true);return}
   const b=e.target.closest('button');if(!b)return;
-  if(b.id==='cuMoreBtn'){S.cu.shown+=200;renderCu(true)}
+  if(b.dataset.ty){S.cuType=b.dataset.ty;renderCu()}
+  else if(b.id==='cuMoreBtn'){S.cu.shown+=200;renderCu(true)}
   else if(b.dataset.cp){try{await navigator.clipboard.writeText(b.dataset.cp);toast('AWB disalin')}catch(x){toast('Gagal menyalin AWB',1)}}
 });
 $('cuCsv').onclick=()=>{
   const rows=cuFiltered();
   if(!rows.length){toast('Tidak ada data untuk diunduh',1);return}
-  const head=['Date','Order Number','Awb','Customer Phone Number','Customer Display Name','Billing Address','Product Name','Total Ongkir','Warehouse','Status','Ekspedisi','Follow Up'];
+  const head=['Date','Order Number','Awb','Customer Phone Number','Customer Display Name','Billing Address','Product Name','Total Ongkir','Warehouse','Status','Ekspedisi','Follow Up','Quantity','Type Transaksi'];
   if(isAdmin())head.push('CS');
-  const body=rows.map(r=>{const a=[r.order_date,r.order_number,r.awb,r.phone,r.customer_name,r.billing_address,r.product_name,r.ongkir==null?'':r.ongkir,r.warehouse,r.status,r.ekspedisi,S.cu.fu[r.row_key]?'Sudah':'Belum'];if(isAdmin())a.push(r.cs_name);return a});
+  const body=rows.map(r=>{const a=[r.order_date,r.order_number,r.awb,r.phone,r.customer_name,r.billing_address,r.product_name,r.ongkir==null?'':r.ongkir,r.warehouse,r.status,r.ekspedisi,S.cu.fu[r.row_key]?'Sudah':'Belum',r.quantity??'',r.trx_type||''];if(isAdmin())a.push(r.cs_name);return a});
   const csv='\ufeff'+[head,...body].map(r=>r.map(csvCell).join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   a.download='data-customer_'+S.cu.from+'_sd_'+S.cu.to+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
