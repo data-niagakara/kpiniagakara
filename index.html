@@ -370,8 +370,12 @@ body.mg .tabs button.on{background:linear-gradient(135deg,#0d9488,#14b8a6)}
         <div><label for="cuSt">Status</label><select id="cuSt"><option value="ALL">Semua status</option></select></div>
         <div><label for="cuQ">Cari</label><input id="cuQ" placeholder="Nama / HP / order / AWB / produk" style="width:230px"></div>
         <button class="btn" id="cuGo" type="button">Tampilkan</button>
-        <button class="btn o" id="cuCsv" type="button">Unduh CSV</button>
+        <button class="btn o" id="cuDl" type="button" aria-expanded="false">Unduh data</button>
       </div>
+    </div>
+    <div id="cuDlBox" class="card hidden">
+      <div class="row" style="gap:8px;align-items:center"><b>Pilih unduhan:</b><button type="button" class="btn o" id="cuCsv">Semua data (CSV)</button><button type="button" class="btn o" id="cuGk">Kontak Google</button></div>
+      <div id="cuGkBox" class="row hidden" style="gap:8px;align-items:center;margin-top:8px"><span>Format kontak:</span><button type="button" class="btn o" id="cuGkVcf">VCF</button><button type="button" class="btn o" id="cuGkCsv">CSV</button></div>
     </div>
     <div id="cuTabs" class="row" style="gap:8px;margin:10px 0"></div>
     <div id="cuSum"></div>
@@ -2621,6 +2625,37 @@ $('t-cust').addEventListener('click',async e=>{
   else if(b.id==='cuMoreBtn'){S.cu.shown+=200;renderCu(true)}
   else if(b.dataset.cp){try{await navigator.clipboard.writeText(b.dataset.cp);toast('AWB disalin')}catch(x){toast('Gagal menyalin AWB',1)}}
 });
+$('cuDl').onclick=()=>{const h=$('cuDlBox').classList.toggle('hidden');$('cuDl').setAttribute('aria-expanded',!h);$('cuGkBox').classList.add('hidden')};
+$('cuGk').onclick=()=>$('cuGkBox').classList.remove('hidden');
+function cuSave(text,type,name){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+// satu kontak per nomor; semua tanggal & produk digabung di catatan
+function cuContacts(){
+  const m=new Map();
+  cuFiltered().forEach(r=>{
+    const hp=cuWa(r.phone);if(!hp)return;
+    if(!m.has(hp))m.set(hp,{name:String(r.customer_name||'').trim()||'+'+hp,hp:'+'+hp,orders:new Set()});
+    m.get(hp).orders.add(r.order_date+' - '+(r.product_name||'-'));
+  });
+  return[...m.values()];
+}
+function cuExportContacts(kind){
+  const list=cuContacts();
+  if(!list.length){toast('Tidak ada nomor untuk diunduh',1);return}
+  const file='kontak-customer_'+S.cu.from+'_sd_'+S.cu.to+'.'+kind;
+  if(kind==='csv'){
+    const rows=[['First Name','Phone 1 - Label','Phone 1 - Value','Notes'],...list.map(c=>[c.name,'Mobile',c.hp,[...c.orders].join('; ')])];
+    cuSave('\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8',file);
+  }else{
+    const v=x=>String(x).replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/([,;])/g,'\\$1');
+    cuSave(list.map(c=>['BEGIN:VCARD','VERSION:3.0','N:;'+v(c.name)+';;;','FN:'+v(c.name),'TEL;TYPE=CELL:'+c.hp,'NOTE:'+v([...c.orders].join('\n')),'END:VCARD'].join('\r\n')).join('\r\n')+'\r\n','text/vcard;charset=utf-8',file);
+  }
+  toast(list.length+' kontak diunduh');
+}
+$('cuGkVcf').onclick=()=>cuExportContacts('vcf');
+$('cuGkCsv').onclick=()=>cuExportContacts('csv');
 $('cuCsv').onclick=()=>{
   const rows=cuFiltered();
   if(!rows.length){toast('Tidak ada data untuk diunduh',1);return}
