@@ -375,7 +375,7 @@ body.mg .tabs button.on{background:linear-gradient(135deg,#0d9488,#14b8a6)}
     </div>
     <div id="cuSum"></div>
     <div class="card" style="overflow-x:auto">
-      <table class="krt" style="min-width:1100px"><colgroup><col style="width:9%"><col style="width:14%"><col style="width:16%"><col style="width:22%"><col style="width:16%"><col style="width:8%"><col style="width:7%"><col style="width:8%"></colgroup><thead><tr><th>Tanggal</th><th>Order / AWB</th><th>Customer</th><th>Alamat</th><th>Produk</th><th>Ongkir</th><th>Warehouse</th><th>Status</th></tr></thead><tbody id="cuBody"></tbody></table>
+      <table class="krt" style="min-width:1200px"><colgroup><col style="width:8%"><col style="width:12%"><col style="width:18%"><col style="width:18%"><col style="width:14%"><col style="width:9%"><col style="width:8%"><col style="width:6%"><col style="width:7%"></colgroup><thead><tr><th>Tanggal</th><th>Order / AWB</th><th>Customer</th><th>Alamat</th><th>Produk</th><th>Ekspedisi</th><th>Ongkir</th><th>Warehouse</th><th>Status</th></tr></thead><tbody id="cuBody"></tbody></table>
       <div id="cuMore" style="margin-top:10px"></div>
     </div>
   </section>
@@ -2503,6 +2503,40 @@ async function cuLoadStart(){
 const cuRp=n=>n==null||n===''?'-':'Rp '+Number(n).toLocaleString('id-ID');
 function cuWa(p){let d=String(p||'').replace(/\D/g,'');if(!d)return'';if(d.startsWith('0'))d='62'+d.slice(1);else if(d.startsWith('8'))d='62'+d;return d.length>=9?d:''}
 function cuTag(st){const t=String(st||'');return /deliver|selesai|terkirim|complete/i.test(t)?'ok':/return|retur|cancel|batal|gagal|fail/i.test(t)?'err':''}
+function cuMsg(r){
+  const v=x=>String(x==null?'':x).trim()||'-';
+  return `Halo Kak *${v(r.customer_name)}*
+Saya mau menginfokan pesanan Kakak,
+
+Nama produk : *${v(r.product_name)}*
+Nomor RESI : *${v(r.awb)}*
+Total bayar : *${cuRp(r.ongkir)}*
+
+Paket sudah dikirim menggunakan *${v(r.ekspedisi)}*.
+
+Estimasi Pengiriman :
+Pulau Jawa 2-7 Hari
+Ke Luar Pulau Jawa 4-10 Hari
+
+MOHON DIPERHATIKAN:
+- SELALU VIDEOKAN SAAT MEMBUKA PAKET, walaupun sudah selalu berlangganan. Jika paket tidak sesuai bisa klaim menggunakan video unboxing tersebut.
+
+- SIMPAN NOMOR *${v(r.cs_name)}* untuk pembelian seterusnya & untuk banyak info promo.
+
+TERIMA KASIH KAK`;
+}
+function cuFuInfo(k){const f=S.cu&&S.cu.fu[k];return f?'Di-follow up '+(f.followed_by||'')+' · '+new Date(f.followed_at).toLocaleString('id-ID'):'Belum di-follow up'}
+async function cuSetFu(k,on){
+  const D=S.cu,r=D&&D.rows.find(x=>x.row_key===k);if(!r)return;
+  if(on&&D.fu[k])return;
+  const old=D.fu[k],row={row_key:k,order_date:r.order_date,followed_by:S.me.name,followed_at:new Date().toISOString()};
+  const paint=()=>document.querySelectorAll('#cuBody input[data-fuc]').forEach(c=>{if(c.dataset.fuc===k){c.checked=!!D.fu[k];c.parentNode.title=cuFuInfo(k)}});
+  if(on)D.fu[k]=row;else delete D.fu[k];
+  paint();
+  const {error}=on?await sb.from('customer_followup').upsert(row,{onConflict:'row_key',ignoreDuplicates:true})
+    :await sb.from('customer_followup').delete().eq('row_key',k);
+  if(error){if(old)D.fu[k]=old;else delete D.fu[k];paint();toast('Gagal menyimpan follow up: '+error.message,1)}
+}
 function cuFiltered(){
   const D=S.cu;if(!D)return[];
   const cs=isAdmin()?$('cuCs').value:'ALL',st=$('cuSt').value,q=($('cuQ').value||'').toLowerCase().trim();
@@ -2518,8 +2552,8 @@ function renderCu(more){
   $('cuSum').innerHTML=`<div class="card"><div class="row" style="gap:28px">${card('Baris',all.length)}${card('Order unik',orders)}${card('Customer unik',cust)}${card('Total ongkir',cuRp(ong))}</div><div class="mut" style="margin-top:6px">Periode ${esc(fmt(D.from))} s/d ${esc(fmt(D.to))} · menampilkan ${rows.length} dari ${all.length} baris.</div></div>`;
   $('cuBody').innerHTML=rows.map(r=>{
     const wa=cuWa(r.phone);
-    return `<tr><td>${fmtStack(r.order_date)}</td><td><b>${esc(r.order_number)}</b><div class="mut">AWB ${esc(r.awb||'-')}</div>${r.awb?`<button class="btn o" data-cp="${esc(r.awb)}" type="button" style="padding:2px 8px;font-size:11px;margin-top:4px">Salin AWB</button>`:''}</td><td>${esc(r.customer_name||'-')}<div class="mut">${esc(r.phone||'-')}${wa?` · <a href="https://wa.me/${wa}" target="_blank" rel="noopener noreferrer">WhatsApp</a>`:''}</div></td><td class="kc">${esc(r.billing_address||'-')}</td><td class="kc">${esc(r.product_name||'-')}</td><td>${esc(cuRp(r.ongkir))}</td><td>${esc(r.warehouse||'-')}</td><td><span class="tag ${cuTag(r.status)}">${esc(r.status||'-')}</span>${isAdmin()?`<div class="mut">${esc(r.cs_name)}</div>`:''}</td></tr>`;
-  }).join('')||'<tr><td colspan="8" class="mut">Tidak ada data pada filter ini.</td></tr>';
+    return `<tr><td>${fmtStack(r.order_date)}</td><td><b>${esc(r.order_number)}</b><div class="mut">AWB ${esc(r.awb||'-')}</div>${r.awb?`<button class="btn o" data-cp="${esc(r.awb)}" type="button" style="padding:2px 8px;font-size:11px;margin-top:4px">Salin AWB</button>`:''}</td><td>${esc(r.customer_name||'-')}<div class="mut">${esc(r.phone||'-')}</div><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px">${wa?`<a class="btn o" data-fu="${esc(r.row_key)}" href="https://wa.me/${wa}?text=${encodeURIComponent(cuMsg(r))}" target="_blank" rel="noopener noreferrer" style="padding:3px 10px;font-size:12px;text-decoration:none">Kirim WA</a>`:''}<label title="${esc(cuFuInfo(r.row_key))}" style="display:inline-flex;align-items:center;gap:4px;margin:0;font-size:12px;white-space:nowrap"><input type="checkbox" data-fuc="${esc(r.row_key)}"${D.fu[r.row_key]?' checked':''} style="width:auto;margin:0"> Follow up</label></div></td><td class="kc">${esc(r.billing_address||'-')}</td><td class="kc">${esc(r.product_name||'-')}</td><td>${esc(r.ekspedisi||'-')}</td><td>${esc(cuRp(r.ongkir))}</td><td>${esc(r.warehouse||'-')}</td><td><span class="tag ${cuTag(r.status)}">${esc(r.status||'-')}</span>${isAdmin()?`<div class="mut">${esc(r.cs_name)}</div>`:''}</td></tr>`;
+  }).join('')||'<tr><td colspan="9" class="mut">Tidak ada data pada filter ini.</td></tr>';
   $('cuMore').innerHTML=all.length>D.shown?`<button class="btn o" id="cuMoreBtn" type="button">Tampilkan ${Math.min(200,all.length-D.shown)} lagi (${all.length-D.shown} tersisa)</button>`:'';
 }
 async function cuLoad(){
@@ -2529,11 +2563,14 @@ async function cuLoad(){
   if(from<start){from=start;$('cuFrom').value=from}
   if((Date.parse(to)-Date.parse(from))/864e5>120){toast('Maksimal rentang 121 hari',1);return}
   $('cuGo').disabled=true;$('cuSum').innerHTML='';$('cuMore').innerHTML='';
-  $('cuBody').innerHTML='<tr><td colspan="8" class="mut">Memuat...</td></tr>';
+  $('cuBody').innerHTML='<tr><td colspan="9" class="mut">Memuat...</td></tr>';
   try{
     const r=await rsPages(()=>sb.from('customer_data').select('*').gte('order_date',from).lte('order_date',to).order('order_date',{ascending:false}).order('row_key'));
     if(r.error){$('cuBody').innerHTML='';toast('Gagal memuat data customer: '+r.error.message+(/customer_data/i.test(r.error.message)?' (jalankan customer_data.sql di Supabase)':''),1);return}
-    S.cu={rows:r.data,from,to,shown:200};
+    const f=await rsPages(()=>sb.from('customer_followup').select('*').gte('order_date',from).lte('order_date',to).order('row_key'));
+    if(f.error)toast('Gagal memuat status follow up (jalankan customer_followup.sql di Supabase)',1);
+    const fu={};(f.data||[]).forEach(x=>fu[x.row_key]=x);
+    S.cu={rows:r.data,fu,from,to,shown:200};
     const keepSt=$('cuSt').value,keepCs=$('cuCs').value;
     const sts=[...new Set(r.data.map(x=>x.status||'').filter(Boolean))].sort();
     $('cuSt').innerHTML='<option value="ALL">Semua status</option>'+sts.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
@@ -2560,7 +2597,9 @@ async function openCu(){
 $('cuGo').onclick=cuLoad;
 $('cuSt').onchange=$('cuCs').onchange=()=>renderCu();
 $('cuQ').oninput=()=>renderCu();
+$('t-cust').addEventListener('change',e=>{if(e.target.dataset.fuc)cuSetFu(e.target.dataset.fuc,e.target.checked)});
 $('t-cust').addEventListener('click',async e=>{
+  const w=e.target.closest('a[data-fu]');if(w){cuSetFu(w.dataset.fu,true);return}
   const b=e.target.closest('button');if(!b)return;
   if(b.id==='cuMoreBtn'){S.cu.shown+=200;renderCu(true)}
   else if(b.dataset.cp){try{await navigator.clipboard.writeText(b.dataset.cp);toast('AWB disalin')}catch(x){toast('Gagal menyalin AWB',1)}}
@@ -2568,9 +2607,9 @@ $('t-cust').addEventListener('click',async e=>{
 $('cuCsv').onclick=()=>{
   const rows=cuFiltered();
   if(!rows.length){toast('Tidak ada data untuk diunduh',1);return}
-  const head=['Date','Order Number','Awb','Customer Phone Number','Customer Display Name','Billing Address','Product Name','Total Ongkir','Warehouse','Status'];
+  const head=['Date','Order Number','Awb','Customer Phone Number','Customer Display Name','Billing Address','Product Name','Total Ongkir','Warehouse','Status','Ekspedisi','Follow Up'];
   if(isAdmin())head.push('CS');
-  const body=rows.map(r=>{const a=[r.order_date,r.order_number,r.awb,r.phone,r.customer_name,r.billing_address,r.product_name,r.ongkir==null?'':r.ongkir,r.warehouse,r.status];if(isAdmin())a.push(r.cs_name);return a});
+  const body=rows.map(r=>{const a=[r.order_date,r.order_number,r.awb,r.phone,r.customer_name,r.billing_address,r.product_name,r.ongkir==null?'':r.ongkir,r.warehouse,r.status,r.ekspedisi,S.cu.fu[r.row_key]?'Sudah':'Belum'];if(isAdmin())a.push(r.cs_name);return a});
   const csv='\ufeff'+[head,...body].map(r=>r.map(csvCell).join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   a.download='data-customer_'+S.cu.from+'_sd_'+S.cu.to+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
