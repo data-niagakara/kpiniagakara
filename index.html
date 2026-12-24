@@ -374,7 +374,7 @@ body.mg .tabs button.on{background:linear-gradient(135deg,#0d9488,#14b8a6)}
       </div>
     </div>
     <div id="cuDlBox" class="card hidden">
-      <div class="row" style="gap:8px;align-items:center"><b>Pilih unduhan:</b><button type="button" class="btn o" id="cuCsv">Semua data (CSV)</button><button type="button" class="btn o" id="cuGk" disabled>Kontak Google (New Customer)</button></div>
+      <div class="row" style="gap:8px;align-items:center"><b>Pilih unduhan:</b><button type="button" class="btn o" id="cuCsv">Semua data (Excel)</button><button type="button" class="btn o" id="cuGk" disabled>Kontak Google (New Customer)</button></div>
       <div class="mut" id="cuGkInfo" style="margin-top:6px"></div>
       <div id="cuGkBox" class="row hidden" style="gap:8px;align-items:center;margin-top:8px"><span>Format kontak:</span><button type="button" class="btn o" id="cuGkVcf">VCF</button><button type="button" class="btn o" id="cuGkCsv">CSV</button></div>
     </div>
@@ -2662,15 +2662,66 @@ function cuExportContacts(kind){
 }
 $('cuGkVcf').onclick=()=>cuExportContacts('vcf');
 $('cuGkCsv').onclick=()=>cuExportContacts('csv');
-$('cuCsv').onclick=()=>{
+// Unduhan "Semua data": file Excel (.xlsx) dengan kolom rapi
+function cuLoadExcel(){
+  if(window.ExcelJS)return Promise.resolve();
+  return new Promise((ok,no)=>{
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js';
+    s.onload=ok;s.onerror=()=>{s.remove();no(new Error('library Excel gagal dimuat, cek koneksi'))};
+    document.head.appendChild(s);
+  });
+}
+function cuWorkbook(rows){
+  const txt=v=>String(v==null?'':v);
+  const num=v=>v==null||v===''?null:isNaN(Number(v))?String(v):Number(v);
+  const tgl=v=>/^\d{4}-\d{2}-\d{2}/.test(v||'')?new Date(String(v).slice(0,10)+'T00:00:00Z'):txt(v);
+  // [judul, lebar, isi, format angka]
+  const cols=[
+    ['Tanggal',13,r=>tgl(r.order_date),'dd/mm/yyyy'],
+    ['Order Number',20,r=>txt(r.order_number),'@'],
+    ['AWB',22,r=>txt(r.awb),'@'],
+    ['Nama Customer',26,r=>txt(r.customer_name)],
+    ['No. HP',18,r=>txt(r.phone),'@'],
+    ['Alamat',48,r=>txt(r.billing_address)],
+    ['Produk',36,r=>txt(r.product_name)],
+    ['Qty',7,r=>num(r.quantity)],
+    ['Total Ongkir',15,r=>num(r.ongkir),'"Rp "#,##0'],
+    ['Ekspedisi',16,r=>txt(r.ekspedisi)],
+    ['Warehouse',16,r=>txt(r.warehouse)],
+    ['Status',16,r=>txt(r.status)],
+    ['Follow Up',11,r=>S.cu.fu[r.row_key]?'Sudah':'Belum'],
+    ['Tipe Transaksi',18,r=>txt(r.trx_type)],
+    ['Keterangan',36,r=>txt((S.cu.note[r.row_key]||{}).note)]
+  ];
+  if(isAdmin())cols.push(['CS',18,r=>txt(r.cs_name)]);
+  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('Data Customer',{views:[{state:'frozen',ySplit:1}]});
+  ws.columns=cols.map(c=>({header:c[0],width:c[1],style:{font:{name:'Arial',size:10},alignment:{vertical:'top',wrapText:true},...(c[3]?{numFmt:c[3]}:{})}}));
+  rows.forEach(r=>ws.addRow(cols.map(c=>c[2](r))));
+  const line={style:'thin',color:{argb:'FFD0D5DD'}};
+  ws.eachRow((row,i)=>row.eachCell({includeEmpty:true},cell=>{
+    cell.border={top:line,left:line,bottom:line,right:line};
+    if(i===1){
+      cell.font={name:'Arial',size:10,bold:true,color:{argb:'FFFFFFFF'}};
+      cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1F4E78'}};
+      cell.alignment={vertical:'middle',horizontal:'center'};
+    }
+  }));
+  ws.autoFilter={from:{row:1,column:1},to:{row:1,column:cols.length}};
+  return wb;
+}
+$('cuCsv').onclick=async()=>{
   const rows=cuFiltered();
   if(!rows.length){toast('Tidak ada data untuk diunduh',1);return}
-  const head=['Date','Order Number','Awb','Customer Phone Number','Customer Display Name','Billing Address','Product Name','Total Ongkir','Warehouse','Status','Ekspedisi','Follow Up','Quantity','Type Transaksi','Keterangan'];
-  if(isAdmin())head.push('CS');
-  const body=rows.map(r=>{const a=[r.order_date,r.order_number,r.awb,r.phone,r.customer_name,r.billing_address,r.product_name,r.ongkir==null?'':r.ongkir,r.warehouse,r.status,r.ekspedisi,S.cu.fu[r.row_key]?'Sudah':'Belum',r.quantity??'',r.trx_type||'',(S.cu.note[r.row_key]||{}).note||''];if(isAdmin())a.push(r.cs_name);return a});
-  const csv='\ufeff'+[head,...body].map(r=>r.map(csvCell).join(',')).join('\r\n');
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
-  a.download='data-customer_'+S.cu.from+'_sd_'+S.cu.to+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  const btn=$('cuCsv');btn.disabled=true;
+  const name='data-customer_'+S.cu.from+'_sd_'+S.cu.to+'.xlsx';
+  try{
+    await cuLoadExcel();
+    const buf=await cuWorkbook(rows).xlsx.writeBuffer();
+    cuSave(buf,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',name);
+    toast('Excel diunduh ('+rows.length+' baris)');
+  }catch(err){toast('Gagal mengunduh: '+(err.message||err),1)}
+  finally{btn.disabled=false}
 };
 async function renderCuCfg(){
   if(!isAdmin())return;
