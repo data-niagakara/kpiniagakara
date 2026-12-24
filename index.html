@@ -2509,6 +2509,8 @@ async function cuLoadStart(){
 const cuRp=n=>n==null||n===''?'-':'Rp '+Number(n).toLocaleString('id-ID');
 function cuWa(p){let d=String(p||'').replace(/\D/g,'');if(!d)return'';if(d.startsWith('0'))d='62'+d.slice(1);else if(d.startsWith('8'))d='62'+d;return d.length>=9?d:''}
 function cuTag(st){const t=String(st||'');return /deliver|selesai|terkirim|complete/i.test(t)?'ok':/return|retur|cancel|batal|gagal|fail/i.test(t)?'err':''}
+// Nama CS yang disebut di pesan WA: data milik Yayat memakai nama Cs Eka
+const cuCsWa=n=>/\byayat\b/i.test(n||'')?'Cs Eka':n;
 function cuMsg(r){
   const v=x=>String(x==null?'':x).trim()||'-';
   return `Halo Kak *${v(r.customer_name)}*
@@ -2527,7 +2529,7 @@ Ke Luar Pulau Jawa 4-10 Hari
 MOHON DIPERHATIKAN:
 - SELALU VIDEOKAN SAAT MEMBUKA PAKET, walaupun sudah selalu berlangganan. Jika paket tidak sesuai bisa klaim menggunakan video unboxing tersebut.
 
-- SIMPAN NOMOR *${v(r.cs_name)}* untuk pembelian seterusnya & untuk banyak info promo.
+- SIMPAN NOMOR *${v(cuCsWa(r.cs_name))}* untuk pembelian seterusnya & untuk banyak info promo.
 
 TERIMA KASIH KAK`;
 }
